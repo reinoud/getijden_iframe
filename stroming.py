@@ -15,7 +15,7 @@ STATIONS = {
     "dordrecht": "dordrecht.oudemaas.benedenmerwede",
     "werkendam": "werkendam.nieuwemerwede",
     "moerdijk": "moerdijk",
-    # Geertruidenberg heeft geen waterstand in de RWS-API; Hank ligt bij de A27-brug ernaast.
+    # Hank ligt bij de A27-brug, naast Geertruidenberg.
     "hank": "hank.bergschemaas",
 }
 
