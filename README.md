@@ -3,8 +3,7 @@
 Kleine Flask-app die een HTML-pagina toont met:
 - tijdstippen van hoog- en laagwater
 - een grafiek met waterstanden per dag
-- een stroomatlas met losse moment-plaatjes waarbij onder elk plaatje de concrete tijd van die dag staat
-  - de getoonde stroomatlas-tijden worden weergegeven als Hoogwater Dordrecht (2 uur eerder dan HW HvH)
+- een stroompagina (`/stroming`) met per uur van de gekozen dag een kaartje met stroomrichtingen
 - datumkeuze via pull-down
 
 Data komt uit:
@@ -21,8 +20,7 @@ API endpoints:
 - `GET /api/tides?date=YYYY-MM-DD&location=<locatiecode>`
 - `GET /api/locations?q=<zoekterm>&limit=60`
 - `GET /health`
-- `GET /stroomatlas/moment/<offset>.png` voor momentafbeeldingen (`offset` van `-6` t/m `6` uur rond HW)
-- `GET /stroomatlas/legend.png` voor het bovenste kleurenplaatje (zonder tijd)
+- `GET /stroming/<YYYY-MM-DD>/<uur>.jpg` kaartje met stroomrichtingen voor één uur (`uur` 0 t/m 23); 503 als waterstanddata ontbreekt
 
 Parametervalidatie (misbruikpreventie):
 - `date` moet `YYYY-MM-DD` zijn en binnen `vandaag - 31 dagen` t/m `vandaag + 183 dagen` vallen.
@@ -31,9 +29,22 @@ Parametervalidatie (misbruikpreventie):
 - `q` is maximaal 80 tekens en control characters worden geweigerd.
 
 HTML endpoints:
-- `GET /` volledige pagina met datumkeuze + grafiek (zonder stroomatlas)
-- `GET /stroomatlas` volledige pagina met datumkeuze + grafiek + stroomatlasmomenten als losse afbeeldingen (start met kleurenplaatje zonder tijd)
+- `GET /` volledige pagina met datumkeuze + grafiek
+- `GET /stroming?date=YYYY-MM-DD` datumkeuze + 24 uurplaatjes met stroomrichtingen
+- `GET /stroomatlas` doorverwijzing (302) naar `/stroming`, met behoud van `date`, voor bestaande embeds
 - `GET /vandaag` compacte pagina voor vandaag (zonder grafiek) met alleen hoog- en laagwatertijden
+
+## Stroommodel
+
+De stroomrichtingen komen uit een eenvoudig ketenmodel (`stroming.py`): water stroomt van hoog naar laag.
+De kreken vormen een keten van Dordrecht (Wantij) naar het oosten, met een doorgang naar de Beneden Merwede
+bij Sliedrecht. Elk knooppunt heeft berging, zodat het binnenwater achterloopt op de rivier. Invoer zijn de
+waterstanden van Dordrecht, Werkendam, Moerdijk en Hank (Geertruidenberg heeft geen waterstand in de RWS-API).
+Blauw is opkomend water (vloed), rood aflopend water (eb), een grijze stip is kentering. De parameters zijn
+geijkt op de pijlen uit een presentatie; het model is een benadering, geen navigatiehulp.
+De dagberekening en de plaatjes worden per proces in het geheugen gecachet (30 minuten).
+
+Bronvermelding: kaart &copy; OpenStreetMap-bijdragers.
 
 ## Lokaal draaien
 
@@ -87,6 +98,18 @@ Image tags bij release:
   src="https://jouw-host/"
   width="100%"
   height="520"
+  style="border:0"
+  loading="lazy"
+></iframe>
+```
+
+Embed van de stroompagina:
+
+```html
+<iframe
+  src="https://jouw-host/stroming"
+  width="100%"
+  height="900"
   style="border:0"
   loading="lazy"
 ></iframe>

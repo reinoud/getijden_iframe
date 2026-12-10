@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stroming Biesbosch</title>
+    <style>
+      :root { color-scheme: light; font-family: Arial, sans-serif; }
+      body { margin: 0; padding: 16px; background: #f8f9fb; color: #1f2937; }
+      .card { max-width: 1100px; margin: 0 auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
+      .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+      .control { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+      select { padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; min-width: 180px; }
+      h1 { margin: 0; font-size: 1.2rem; }
+      .uitleg { font-size: 0.9rem; color: #4b5563; margin: 12px 0; }
+      .plaatjes { display: grid; grid-template-columns: 1fr; gap: 14px; }
+      @media (min-width: 700px) { .plaatjes { grid-template-columns: 1fr 1fr; } }
+      figure { margin: 0; }
+      img { width: 100%; height: auto; display: block; border: 1px solid #e5e7eb; border-radius: 8px; background: #eef1f5; min-height: 120px; }
+      figcaption { text-align: center; font-weight: 700; margin-top: 4px; }
+      .footer { margin-top: 10px; font-size: 0.8rem; color: #6b7280; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="row">
+        <h1>Stroming in de Biesbosch</h1>
+        <label class="control">
+          Datum
+          <select id="dateSelect">
+            {% for day in date_options %}
+            <option value="{{ day.value }}" {% if day.value == selected_date %}selected{% endif %}>{{ day.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <p class="uitleg">
+        Blauw is opkomend water (vloed), rood is aflopend water (eb) en een grijze stip is kentering.
+        Het model is een benadering op basis van de waterstanden bij Dordrecht, Werkendam, Moerdijk en Hank
+        (Geertruidenberg heeft geen waterstand in de RWS-API).
+      </p>
+      <div class="plaatjes">
+        {% for h in hours %}
+        <figure>
+          <img loading="lazy" src="/stroming/{{ selected_date }}/{{ loop.index0 }}.jpg" alt="Stroomrichtingen om {{ h }}" />
+          <figcaption>{{ h }}</figcaption>
+        </figure>
+        {% endfor %}
+      </div>
+      <div class="footer">
+        Bron waterstanden: <a href="https://rijkswaterstaatdata.nl/waterdata/" target="_blank" rel="noopener noreferrer">rijkswaterstaatdata.nl/waterdata</a>.
+        Kaart &copy; OpenStreetMap-bijdragers.
+      </div>
+    </div>
+    <script>
+      document.getElementById('dateSelect').addEventListener('change', (e) => {
+        window.location.search = '?date=' + encodeURIComponent(e.target.value);
+      });
+    </script>
+  </body>
+</html>

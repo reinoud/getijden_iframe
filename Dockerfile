@@ -12,7 +12,8 @@ RUN apt-get update \
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py ./
+COPY app.py stroming.py ./
+COPY static ./static
 COPY templates ./templates
 
 EXPOSE 8000

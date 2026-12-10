@@ -1,2 +1,6 @@
 .idea/*
 *pyc
+referentie/
+.venv/
+werk/
+__pycache__/

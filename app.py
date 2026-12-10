@@ -2,6 +2,9 @@ import calendar
 import json
 import os
 import re
+import threading
+import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Tuple
@@ -9,9 +12,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, redirect, render_template, request, url_for
 
-import fitz
+import stroming
 
 
 RWS_BASE_URL = "https://ddapi20-waterwebservices.rijkswaterstaat.nl"
@@ -23,15 +26,14 @@ MAX_LOCATION_CODE_LENGTH = 80
 MAX_SEARCH_QUERY_LENGTH = 80
 MIN_API_DAY_OFFSET = -31
 MAX_API_DAY_OFFSET = 183
+STROMING_CACHE_TTL = 30 * 60
+STROMING_MAX_DAGEN = 20
+STROMING_MAX_PLAATJES = 200
+STROMING_GEEN_DATA_TTL = 5 * 60
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+KAART_DETAIL = os.path.join(BASE_DIR, "static", "kaart_detail.jpg")
+KAART_OVERZICHT = os.path.join(BASE_DIR, "static", "kaart_overzicht.jpg")
 LOCATION_CODE_RE = re.compile(r"^[a-z0-9._-]+$", re.IGNORECASE)
-STROOMATLAS_PDF_FILENAME = "Stroomatlas Dordrecht.pdf"
-STROOMATLAS_MIN_OFFSET = -6
-STROOMATLAS_MAX_OFFSET = 6
-STROOMATLAS_PAGE_SHIFT = 7
-STROOMATLAS_RENDER_SCALE = 1.5
-STROOMATLAS_LEGEND_PAGE_INDEX = 0
-STROOMATLAS_DORDRECHT_SHIFT_HOURS = -2
-
 DUTCH_WEEKDAYS = [
     "maandag",
     "dinsdag",
@@ -67,7 +69,10 @@ class TidePoint:
 
 _location_cache: List[Dict[str, str]] = []
 _location_cache_expires_at: datetime | None = None
-_stroomatlas_image_cache: Dict[int, bytes] = {}
+_dag_cache: "OrderedDict[date, Tuple[float, List[Dict]]]" = OrderedDict()
+_jpg_cache: "OrderedDict[Tuple[date, int], bytes]" = OrderedDict()
+_dag_lock = threading.Lock()  # beschermt alleen de dicts, nooit een RWS-aanroep
+_dag_locks: Dict[date, threading.Lock] = {}
 
 
 def _parse_date(raw: str | None) -> date:
@@ -242,48 +247,6 @@ def _serialize_points(points: List[TidePoint]) -> List[Dict]:
     ]
 
 
-def _build_stroomatlas_windows(high_waters: List[TidePoint]) -> List[Dict]:
-    offsets = list(range(STROOMATLAS_MIN_OFFSET, STROOMATLAS_MAX_OFFSET + 1))
-    windows: List[Dict] = []
-
-    for hw in sorted(high_waters, key=lambda p: p.timestamp):
-        hw_dordrecht = hw.timestamp + timedelta(hours=STROOMATLAS_DORDRECHT_SHIFT_HOURS)
-        rows: List[Dict[str, str | int]] = []
-        for offset in offsets:
-            ts = hw_dordrecht + timedelta(hours=offset)
-            if offset == 0:
-                relative_label = "HW Dordrecht"
-            elif offset < 0:
-                relative_label = f"{abs(offset)} uur voor HW Dordrecht"
-            else:
-                relative_label = f"{offset} uur na HW Dordrecht"
-
-            day_shift = (ts.date() - hw_dordrecht.date()).days
-            shift_suffix = ""
-            if day_shift > 0:
-                shift_suffix = f" (+{day_shift}d)"
-            elif day_shift < 0:
-                shift_suffix = f" ({day_shift}d)"
-
-            rows.append(
-                {
-                    "offset_hours": offset,
-                    "relative_label": relative_label,
-                    "time": f"{ts.strftime('%H:%M')}{shift_suffix}",
-                    "image_url": f"/stroomatlas/moment/{_canonical_stroomatlas_image_offset(offset)}.png",
-                }
-            )
-
-        windows.append(
-            {
-                "hw_time": hw_dordrecht.strftime("%H:%M"),
-                "rows": rows,
-            }
-        )
-
-    return windows
-
-
 def _date_options(anchor: date, span_days: int = 7) -> List[str]:
     return [(anchor + timedelta(days=delta)).isoformat() for delta in range(-span_days, span_days + 1)]
 
@@ -320,50 +283,56 @@ def _has_displayable_height_data(points: List[TidePoint]) -> bool:
     return any(point.source in {"verwachting", "meting"} for point in points)
 
 
-def _stroomatlas_pdf_path() -> str:
-    return os.path.join(app.template_folder or "templates", STROOMATLAS_PDF_FILENAME)
+def _dag_lock_voor(dag: date) -> threading.Lock:
+    with _dag_lock:
+        return _dag_locks.setdefault(dag, threading.Lock())
 
 
-def _stroomatlas_page_index(offset_hours: int) -> int:
-    return offset_hours + STROOMATLAS_PAGE_SHIFT
+def _bereken_dag_gecached(dag: date) -> List[Dict] | None:
+    """Dagberekening per datum. De lock per datum voorkomt dubbel ophalen; andere datums wachten niet."""
+    def _uit_cache():
+        hit = _dag_cache.get(dag)
+        ttl = STROMING_CACHE_TTL if hit and hit[1] is not None else STROMING_GEEN_DATA_TTL
+        if hit and time.monotonic() - hit[0] < ttl:
+            return True, hit[1]
+        return False, None
+
+    with _dag_lock_voor(dag):
+        with _dag_lock:
+            gevonden, toestanden = _uit_cache()
+        if gevonden:
+            return toestanden
+        reeksen = {}
+        for sleutel, code in stroming.STATIONS.items():
+            raster = stroming.naar_raster(_merge_points(dag, code), dag)
+            if raster is None:
+                reeksen = None
+                break
+            reeksen[sleutel] = raster
+        toestanden = stroming.bereken_dag(reeksen) if reeksen else None
+        with _dag_lock:
+            _dag_cache[dag] = (time.monotonic(), toestanden)
+            while len(_dag_cache) > STROMING_MAX_DAGEN:
+                oud, _ = _dag_cache.popitem(last=False)
+                _dag_locks.pop(oud, None)
+        return toestanden
 
 
-def _canonical_stroomatlas_image_offset(offset_hours: int) -> int:
-    # -1 and 6 refer to the same atlas moment image; normalize to the working URL set.
-    return offset_hours % 7
-
-
-def _render_stroomatlas_moment_png(offset_hours: int) -> bytes:
-    if offset_hours in _stroomatlas_image_cache:
-        return _stroomatlas_image_cache[offset_hours]
-
-    if offset_hours < STROOMATLAS_MIN_OFFSET or offset_hours > STROOMATLAS_MAX_OFFSET:
-        raise ValueError("ongeldig stroomatlas moment")
-
-    page_index = _stroomatlas_page_index(offset_hours)
-    with fitz.open(_stroomatlas_pdf_path()) as doc:
-        if page_index < 0 or page_index >= doc.page_count:
-            raise ValueError("stroomatlas bevat geen pagina voor dit moment")
-        page = doc[page_index]
-        pix = page.get_pixmap(matrix=fitz.Matrix(STROOMATLAS_RENDER_SCALE, STROOMATLAS_RENDER_SCALE), alpha=False)
-        png_bytes = pix.tobytes("png")
-        _stroomatlas_image_cache[offset_hours] = png_bytes
-        return png_bytes
-
-
-def _render_stroomatlas_legend_png() -> bytes:
-    cache_key = -999
-    if cache_key in _stroomatlas_image_cache:
-        return _stroomatlas_image_cache[cache_key]
-
-    with fitz.open(_stroomatlas_pdf_path()) as doc:
-        if STROOMATLAS_LEGEND_PAGE_INDEX >= doc.page_count:
-            raise ValueError("stroomatlas bevat geen legenda-pagina")
-        page = doc[STROOMATLAS_LEGEND_PAGE_INDEX]
-        pix = page.get_pixmap(matrix=fitz.Matrix(STROOMATLAS_RENDER_SCALE, STROOMATLAS_RENDER_SCALE), alpha=False)
-        png_bytes = pix.tobytes("png")
-        _stroomatlas_image_cache[cache_key] = png_bytes
-        return png_bytes
+def _stroming_jpg(dag: date, uur: int) -> bytes | None:
+    sleutel = (dag, uur)
+    with _dag_lock:
+        if sleutel in _jpg_cache:
+            return _jpg_cache[sleutel]
+    toestanden = _bereken_dag_gecached(dag)
+    if toestanden is None:
+        return None
+    titel = f"{_format_date_label_nl(dag)}, {uur:02d}:00"
+    data = stroming.render_uur_jpg(toestanden[uur], titel, KAART_DETAIL, KAART_OVERZICHT)
+    with _dag_lock:
+        _jpg_cache[sleutel] = data
+        while len(_jpg_cache) > STROMING_MAX_PLAATJES:
+            _jpg_cache.popitem(last=False)
+    return data
 
 
 def _fetch_locations() -> List[Dict[str, str]]:
@@ -464,23 +433,6 @@ def index():
         date_options=_date_options_with_labels(datetime.now(TIMEZONE).date()),
         default_location=DEFAULT_LOCATION_CODE,
         selected_location=selected_location,
-        include_stroomatlas=False,
-        waterdata_info_url=WATERDATA_INFO_URL,
-        swagger_url="https://ddapi20-waterwebservices.rijkswaterstaat.nl/swagger-ui/index.html",
-    )
-
-
-@app.route("/stroomatlas")
-def index_with_stroomatlas():
-    selected_day = _parse_date(request.args.get("date"))
-    selected_location = DEFAULT_LOCATION_CODE
-    return render_template(
-        "index.html",
-        selected_date=selected_day.isoformat(),
-        date_options=_date_options_with_labels(datetime.now(TIMEZONE).date()),
-        default_location=DEFAULT_LOCATION_CODE,
-        selected_location=selected_location,
-        include_stroomatlas=True,
         waterdata_info_url=WATERDATA_INFO_URL,
         swagger_url="https://ddapi20-waterwebservices.rijkswaterstaat.nl/swagger-ui/index.html",
     )
@@ -496,28 +448,44 @@ def vandaag():
     )
 
 
-@app.route("/stroomatlas/moment/<int:offset_hours>.png")
-def stroomatlas_moment_image(offset_hours: int):
+@app.route("/stroomatlas")
+def stroomatlas_redirect():
+    date_arg = request.args.get("date")
+    return redirect(url_for("stroming_page", date=date_arg) if date_arg else url_for("stroming_page"), code=302)
+
+
+@app.route("/stroming")
+def stroming_page():
     try:
-        png_bytes = _render_stroomatlas_moment_png(offset_hours)
+        selected_day = _validate_api_date(request.args.get("date"))
     except ValueError:
-        return jsonify({"error": "ongeldig stroomatlas moment"}), 404
-    except Exception as exc:  # pragma: no cover
-        return jsonify({"error": str(exc)}), 502
+        selected_day = datetime.now(TIMEZONE).date()
+    return render_template(
+        "stroming.html",
+        selected_date=selected_day.isoformat(),
+        date_options=_date_options_with_labels(datetime.now(TIMEZONE).date()),
+        hours=[f"{h:02d}:00" for h in range(24)],
+    )
 
-    return app.response_class(png_bytes, mimetype="image/png")
 
-
-@app.route("/stroomatlas/legend.png")
-def stroomatlas_legend_image():
+@app.route("/stroming/<datum>/<int:uur>.jpg")
+def stroming_image(datum: str, uur: int):
     try:
-        png_bytes = _render_stroomatlas_legend_png()
-    except ValueError:
-        return jsonify({"error": "stroomatlas legenda niet beschikbaar"}), 404
-    except Exception as exc:  # pragma: no cover
-        return jsonify({"error": str(exc)}), 502
-
-    return app.response_class(png_bytes, mimetype="image/png")
+        dag = _validate_api_date(datum)
+    except ValueError as exc:
+        return _json_bad_request(str(exc))
+    if not 0 <= uur <= 23:
+        return jsonify({"error": "uur moet tussen 0 en 23 liggen"}), 404
+    try:
+        data = _stroming_jpg(dag, uur)
+    except Exception:  # pragma: no cover
+        app.logger.exception("stroomkaart mislukt voor %s %s", dag, uur)
+        return jsonify({"error": "stroomkaart kon niet worden gemaakt"}), 502
+    if data is None:
+        return jsonify({"error": "waterstanddata niet beschikbaar voor deze datum"}), 503
+    response = app.response_class(data, mimetype="image/jpeg")
+    response.headers["Cache-Control"] = "public, max-age=1800"
+    return response
 
 
 @app.route("/api/locations")
@@ -570,7 +538,6 @@ def api_tides():
             "points": _serialize_points(graph_points),
             "high_waters": _serialize_points(highs),
             "low_waters": _serialize_points(lows),
-            "stroomatlas_windows": _build_stroomatlas_windows(highs),
             "sources_checked": ["verwachting", "meting", "astronomisch"],
             "message": message,
             "is_future": is_future,

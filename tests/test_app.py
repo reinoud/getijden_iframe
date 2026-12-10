@@ -1,3 +1,6 @@
+import math
+import threading
+import time
 import unittest
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
@@ -38,33 +41,21 @@ class TideAppTests(unittest.TestCase):
         self.assertEqual(len(today_rows), 1)
         self.assertIn("vandaag", today_rows[0]["label"])
 
-    def test_stroomatlas_windows_use_dordrecht_shifted_times(self):
-        hw = app.TidePoint(datetime.fromisoformat("2026-05-14T12:00:00+02:00"), 120.0, "meting")
-        windows = app._build_stroomatlas_windows([hw])
-
-        self.assertEqual(len(windows), 1)
-        self.assertEqual(windows[0]["hw_time"], "10:00")
-        self.assertEqual(windows[0]["rows"][6]["time"], "10:00")
-
     @patch("app._find_high_low")
     @patch("app._merge_points")
     def test_api_tides_returns_json(self, merge_mock, highlow_mock):
-        point = app.TidePoint(datetime.fromisoformat("2026-05-14T06:00:00+02:00"), 123.4, "verwachting")
+        today = datetime.now(app.TIMEZONE).date().isoformat()
+        point = app.TidePoint(datetime.fromisoformat(f"{today}T06:00:00+02:00"), 123.4, "verwachting")
         merge_mock.return_value = [point]
         highlow_mock.return_value = ([point], [point])
 
-        response = self.client.get("/api/tides?date=2026-05-14")
+        response = self.client.get(f"/api/tides?date={today}")
 
         self.assertEqual(response.status_code, 200)
         payload = response.get_json()
-        self.assertEqual(payload["date"], "2026-05-14")
+        self.assertEqual(payload["date"], today)
         self.assertEqual(payload["point_count"], 1)
         self.assertEqual(payload["high_waters"][0]["value_cm"], 123.4)
-        self.assertIn("stroomatlas_windows", payload)
-        self.assertEqual(len(payload["stroomatlas_windows"]), 1)
-        self.assertEqual(len(payload["stroomatlas_windows"][0]["rows"]), 13)
-        self.assertEqual(payload["stroomatlas_windows"][0]["rows"][0]["relative_label"], "6 uur voor HW Dordrecht")
-        self.assertEqual(payload["stroomatlas_windows"][0]["rows"][0]["image_url"], "/stroomatlas/moment/1.png")
 
     @patch("app._find_high_low")
     @patch("app._merge_points")
@@ -106,22 +97,6 @@ class TideAppTests(unittest.TestCase):
         self.assertEqual(payload["status"], "ok")
         self.assertIn("time", payload)
 
-    def test_index_without_stroomatlas_hides_atlas_section(self):
-        response = self.client.get("/")
-
-        self.assertEqual(response.status_code, 200)
-        html = response.get_data(as_text=True)
-        self.assertNotIn("Stroomatlas Dordrecht", html)
-        self.assertNotIn("/stroomatlas/legend.png", html)
-
-    def test_stroomatlas_route_shows_atlas_section(self):
-        response = self.client.get("/stroomatlas")
-
-        self.assertEqual(response.status_code, 200)
-        html = response.get_data(as_text=True)
-        self.assertIn("Stroomatlas Dordrecht", html)
-        self.assertIn("/stroomatlas/legend.png", html)
-
     def test_api_tides_rejects_invalid_date_format(self):
         response = self.client.get("/api/tides?date=2026/05/14")
 
@@ -130,7 +105,7 @@ class TideAppTests(unittest.TestCase):
         self.assertIn("YYYY-MM-DD", payload["error"])
 
     def test_api_tides_rejects_invalid_location_chars(self):
-        response = self.client.get("/api/tides?date=2026-05-14&location=dordrecht;<script>")
+        response = self.client.get(f"/api/tides?date={datetime.now(app.TIMEZONE).date().isoformat()}&location=dordrecht;<script>")
 
         self.assertEqual(response.status_code, 400)
         payload = response.get_json()
@@ -167,26 +142,111 @@ class TideAppTests(unittest.TestCase):
         self.assertIn("Laagwater", html)
         self.assertNotIn("id=\"tideChart\"", html)
 
-    def test_stroomatlas_moment_image_route_serves_png(self):
-        response = self.client.get("/stroomatlas/moment/0.png")
 
+    def _punten(self, dag, start=0.0):
+        t0 = datetime.fromisoformat(f"{dag.isoformat()}T00:00:00+01:00") - timedelta(hours=1)
+        return [app.TidePoint(t0 + timedelta(minutes=10 * i), 50.0 + 40 * math.sin(i / 12.0), "meting") for i in range(160)]
+
+    def _reset_cache(self):
+        app._dag_cache.clear()
+        app._jpg_cache.clear()
+        app._dag_locks.clear()
+
+    def test_index_renders_without_atlas(self):
+        response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("image/png", response.content_type)
-        self.assertGreater(len(response.get_data()), 0)
-        response.close()
+        self.assertNotIn("stroomatlas", response.get_data(as_text=True).lower())
 
-    def test_stroomatlas_moment_image_route_rejects_invalid_offset(self):
-        response = self.client.get("/stroomatlas/moment/99.png")
+    def test_slow_fetch_does_not_block_cached_image_of_other_date(self):
+        self._reset_cache()
+        vandaag = datetime.now(app.TIMEZONE).date()
+        morgen = vandaag + timedelta(days=1)
+        app._jpg_cache[(morgen, 3)] = b"\xff\xd8gecached"
+        vrijgeven = threading.Event()
 
-        self.assertEqual(response.status_code, 404)
+        def traag(dag, code):
+            vrijgeven.wait(5)
+            return self._punten(dag)
 
-    def test_stroomatlas_legend_image_route_serves_png(self):
-        response = self.client.get("/stroomatlas/legend.png")
-
+        with patch("app._merge_points", side_effect=traag):
+            achtergrond = threading.Thread(target=app._bereken_dag_gecached, args=(vandaag,))
+            achtergrond.start()
+            time.sleep(0.1)
+            start = time.monotonic()
+            response = self.client.get(f"/stroming/{morgen.isoformat()}/3.jpg")
+            duur = time.monotonic() - start
+            vrijgeven.set()
+            achtergrond.join()
         self.assertEqual(response.status_code, 200)
-        self.assertIn("image/png", response.content_type)
-        self.assertGreater(len(response.get_data()), 0)
-        response.close()
+        self.assertLess(duur, 1.0)
+
+    def test_concurrent_requests_fetch_each_station_once(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date()
+
+        def traag(d, code):
+            time.sleep(0.05)
+            return self._punten(dag)
+
+        with patch("app._merge_points", side_effect=traag) as merge_mock:
+            draden = [threading.Thread(target=app._bereken_dag_gecached, args=(dag,)) for _ in range(8)]
+            for d in draden:
+                d.start()
+            for d in draden:
+                d.join()
+        self.assertEqual(merge_mock.call_count, len(app.stroming.STATIONS))
+
+    def test_missing_data_is_cached_briefly(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date()
+        with patch("app._merge_points", return_value=[]) as merge_mock:
+            self.assertEqual(self.client.get(f"/stroming/{dag.isoformat()}/1.jpg").status_code, 503)
+            self.assertEqual(self.client.get(f"/stroming/{dag.isoformat()}/2.jpg").status_code, 503)
+        self.assertEqual(merge_mock.call_count, 1)
+
+    def test_partial_day_gives_no_raster(self):
+        dag = datetime.now(app.TIMEZONE).date()
+        halve_dag = [p for p in self._punten(dag) if p.timestamp.hour < 12 and p.timestamp.date() == dag]
+        self.assertIsNone(app.stroming.naar_raster(halve_dag, dag))
+        self.assertIsNotNone(app.stroming.naar_raster(self._punten(dag), dag))
+
+    def test_stroming_image_serves_jpeg_and_caches(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date()
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)) as merge_mock:
+            response = self.client.get(f"/stroming/{dag.isoformat()}/9.jpg")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.content_type, "image/jpeg")
+            self.assertTrue(response.get_data().startswith(b"\xff\xd8"))
+            self.assertIn("max-age=1800", response.headers["Cache-Control"])
+            calls = merge_mock.call_count
+            self.assertEqual(calls, len(app.stroming.STATIONS))
+            self.assertEqual(self.client.get(f"/stroming/{dag.isoformat()}/10.jpg").status_code, 200)
+            self.assertEqual(merge_mock.call_count, calls)
+
+    def test_stroming_image_rejects_bad_hour_and_date(self):
+        dag = datetime.now(app.TIMEZONE).date().isoformat()
+        self.assertEqual(self.client.get(f"/stroming/{dag}/24.jpg").status_code, 404)
+        self.assertEqual(self.client.get("/stroming/2026-13-45/3.jpg").status_code, 400)
+        self.assertEqual(self.client.get("/stroming/2100-01-01/3.jpg").status_code, 400)
+
+    def test_stroming_image_missing_data_returns_503(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date()
+        with patch("app._merge_points", return_value=[]):
+            response = self.client.get(f"/stroming/{dag.isoformat()}/3.jpg")
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("error", response.get_json())
+
+    def test_stroomatlas_redirects_to_stroming_keeping_date(self):
+        response = self.client.get("/stroomatlas?date=2026-05-14")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/stroming?date=2026-05-14"))
+
+    def test_stroming_page_has_24_images(self):
+        response = self.client.get("/stroming")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_data(as_text=True).count("<img "), 24)
 
 
 if __name__ == "__main__":
