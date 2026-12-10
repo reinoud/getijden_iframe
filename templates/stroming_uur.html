@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stroming Biesbosch {{ datum }} {{ '%02d' % uur }}:00</title>
+    <style>
+      :root { font-family: Arial, sans-serif; }
+      body { margin: 0; padding: 8px; background: #f8f9fb; color: #1f2937; }
+      img { width: 100%; max-width: 1100px; height: auto; display: block; margin: 0 auto; cursor: pointer; border-radius: 8px; }
+      p { text-align: center; font-size: 0.9rem; color: #4b5563; }
+    </style>
+  </head>
+  <body>
+    <img id="kaart" src="/stroming/{{ datum }}/{{ uur }}.jpg" alt="Stroomrichtingen op {{ datum }} om {{ '%02d' % uur }}:00" />
+    <p>
+      {% if vorige %}<a href="{{ vorige }}">&larr; uur eerder</a>{% endif %}
+      &nbsp; <a href="/stroming?date={{ datum }}">hele dag</a> &nbsp;
+      {% if volgende %}<a href="{{ volgende }}">uur later &rarr;</a>{% endif %}
+    </p>
+    <script>
+      const vorige = {{ vorige | tojson }}, volgende = {{ volgende | tojson }};
+      document.getElementById('kaart').addEventListener('click', (e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        const doel = e.clientX - r.left < r.width / 2 ? vorige : volgende;
+        if (doel) window.location.href = doel;
+      });
+    </script>
+  </body>
+</html>

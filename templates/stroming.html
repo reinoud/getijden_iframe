@@ -41,7 +41,7 @@
       <div class="plaatjes">
         {% for h in hours %}
         <figure>
-          <img loading="lazy" src="/stroming/{{ selected_date }}/{{ loop.index0 }}.jpg" alt="Stroomrichtingen om {{ h }}" />
+          <a href="/stroming/{{ selected_date }}/{{ loop.index0 }}"><img loading="lazy" src="/stroming/{{ selected_date }}/{{ loop.index0 }}.jpg" alt="Stroomrichtingen om {{ h }}" /></a>
           <figcaption>{{ h }}</figcaption>
         </figure>
         {% endfor %}

@@ -248,6 +248,21 @@ class TideAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_data(as_text=True).count("<img "), 24)
 
+    def test_stroming_uur_links_to_neighbouring_hours(self):
+        vandaag = app.datetime.now(app.TIMEZONE).date()
+        morgen = (vandaag + app.timedelta(days=1)).isoformat()
+        html = self.client.get(f"/stroming/{vandaag}/11").get_data(as_text=True)
+        self.assertIn(f'"/stroming/{vandaag}/10"', html)
+        self.assertIn(f'"/stroming/{vandaag}/12"', html)
+        self.assertIn(f'src="/stroming/{vandaag}/11.jpg"', html)
+        html = self.client.get(f"/stroming/{vandaag}/23").get_data(as_text=True)
+        self.assertIn(f'"/stroming/{morgen}/0"', html)
+        laatste = vandaag + app.timedelta(days=app.MAX_API_DAY_OFFSET)
+        html = self.client.get(f"/stroming/{laatste}/23").get_data(as_text=True)
+        self.assertIn("volgende = null", html)
+        self.assertEqual(self.client.get(f"/stroming/{vandaag}/24").status_code, 404)
+        self.assertEqual(self.client.get("/stroming/2100-01-01/3").status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

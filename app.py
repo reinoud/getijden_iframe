@@ -468,6 +468,32 @@ def stroming_page():
     )
 
 
+@app.route("/stroming/<datum>/<int:uur>")
+def stroming_uur(datum: str, uur: int):
+    try:
+        dag = _validate_api_date(datum)
+    except ValueError as exc:
+        return _json_bad_request(str(exc))
+    if not 0 <= uur <= 23:
+        return jsonify({"error": "uur moet tussen 0 en 23 liggen"}), 404
+    moment = datetime.combine(dag, datetime.min.time())
+    buren = []
+    for stap in (-1, 1):
+        ander = moment + timedelta(hours=uur + stap)
+        try:
+            _validate_api_date(ander.date().isoformat())
+            buren.append(f"/stroming/{ander.date().isoformat()}/{ander.hour}")
+        except ValueError:
+            buren.append(None)
+    return render_template(
+        "stroming_uur.html",
+        datum=dag.isoformat(),
+        uur=uur,
+        vorige=buren[0],
+        volgende=buren[1],
+    )
+
+
 @app.route("/stroming/<datum>/<int:uur>.jpg")
 def stroming_image(datum: str, uur: int):
     try:
