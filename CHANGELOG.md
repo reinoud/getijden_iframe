@@ -1,0 +1,24 @@
+# Wijzigingen
+
+Per versie de wijzigingen, gelijk aan de releasenotes op GitHub (https://github.com/reinoud/getijden_iframe/releases). De nieuwste versie staat bovenaan.
+
+## 1.1.0 (2026-12-11)
+
+**Image** (linux/amd64), gescand met trivy vóór de push:
+- `ghcr.io/reinoud/getijden-iframe:1.1.0`
+
+Ook beschikbaar onder de tags `1.1` en `latest`. Bij de release staat een SBOM in CycloneDX-formaat: `getijden-iframe-1.1.0.cdx.json`.
+
+**Bijwerken vanaf 1.0.6.** Het image staat nu op ghcr.io en niet meer op Docker Hub. Vervang `reinoud/getijden-iframe` door `ghcr.io/reinoud/getijden-iframe`. De pagina's `/`, `/vandaag` en `/stroomatlas` blijven werken; er is geen nieuwe instelling. De afbeeldingen van de oude stroomatlas zijn vervallen (zie Gewijzigd).
+
+**Nieuw**
+- Stroomkaart per uur voor de Sliedrechtse Biesbosch op `/stroming`, berekend uit de waterstanden van Rijkswaterstaat bij Dordrecht, Werkendam, Moerdijk en Hank. Blauw is opkomend water, rood aflopend water, een grijze stip is kentering.
+- Kijkpagina per uur op `/stroming/<datum>/<uur>`: klik op de rechterhelft van de kaart voor een uur later, op de linkerhelft voor een uur eerder.
+
+**Gewijzigd**
+- `/stroomatlas` stuurt door naar `/stroming`, met behoud van de gekozen datum. De oude stroomatlas met de PDF is verwijderd.
+- De afbeeldingen `/stroomatlas/moment/<offset>.png` en `/stroomatlas/legend.png` zijn vervallen en geven 404. Gebruik in plaats daarvan `/stroming/<datum>/<uur>.jpg`.
+
+**Onderhoud**
+- Images op ghcr.io met een Trivy-scan en een SBOM per release, in plaats van Docker Hub.
+- Basisimage `python:3.12-slim` op een digest, met de beveiligingsupdates van Debian bij het bouwen. Dependabot houdt pakketten, actions en images bij.

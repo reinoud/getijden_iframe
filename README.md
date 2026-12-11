@@ -79,17 +79,18 @@ gunicorn --bind 0.0.0.0:8000 --workers 2 --threads 4 --timeout 60 app:app
 
 ## GitHub Actions
 
-Er zijn twee workflows toegevoegd:
-- `tests.yml`: draait de testsuite bij elke push en pull request.
-- `release-docker.yml`: bouwt en pusht het Docker image naar Docker Hub bij een gepubliceerde GitHub release.
+- `tests.yml`: draait de testsuite en bouwt het image bij elke push en pull request.
+- `images.yml`: bouwt bij een gepubliceerde GitHub-release het image (linux/amd64), scant het met Trivy en pusht het daarna naar `ghcr.io/reinoud/getijden-iframe`. Een kwetsbaarheid met ernst critical of high waarvoor een oplossing bestaat, stopt de release. Bij de release komt een SBOM in CycloneDX-formaat.
 
-Benodigde GitHub repository secrets:
-- `DOCKERHUB_USERNAME`
-- `DOCKERHUB_TOKEN` (Docker Hub access token)
+Tag `v1.2.3` levert de imagetags `1.2.3`, `1.2` en `latest`. Gebruik altijd een volledige semver-tag. Een prerelease krijgt alleen zijn eigen tag. Er zijn geen secrets nodig; de workflow gebruikt `GITHUB_TOKEN`.
 
-Image tags bij release:
-- `<dockerhub-user>/getijden-iframe:latest`
-- `<dockerhub-user>/getijden-iframe:<release-tag>`
+Een release maken:
+1. Zet bovenaan in `CHANGELOG.md` een paragraaf `## <versie> (<datum>)` en commit die.
+2. Zet precies die paragraaf, zonder de kop, in een bestand (bijvoorbeeld `notes.md`) en draai `gh release create v<versie> --title v<versie> --notes-file notes.md`.
+
+Releasenotes en changelog zijn gelijk. Wijzig je de notes na de release, werk dan ook de changelog bij.
+
+Dependabot (`.github/dependabot.yml`) houdt de Python-pakketten, de actions en de images op een digest bij (`Dockerfile` en `Dockerfile.trivy`).
 
 ## iFrame embed
 
@@ -134,7 +135,7 @@ To run the app with Docker Compose, create a `docker-compose.yml` file with the 
 ```yaml
 services:
   getijden-iframe:
-    image: reinoud/getijden-iframe
+    image: ghcr.io/reinoud/getijden-iframe:latest
     restart: unless-stopped
     ports:
       - 127.0.0.1:8000:8000

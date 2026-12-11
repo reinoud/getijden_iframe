@@ -1,0 +1,22 @@
+# Updates van afhankelijkheden, actions en images, pas na twee weken (cooldown).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+  # Basisimage (Dockerfile) en Trivy (Dockerfile.trivy) staan op een digest.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
