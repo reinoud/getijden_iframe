@@ -9,7 +9,7 @@ Parameters zijn geijkt op de pijlen in de presentatie (slides 31-43).
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Sequence
 
-import fitz
+import pymupdf
 
 STATIONS = {
     "dordrecht": "dordrecht.oudemaas.benedenmerwede",
@@ -95,8 +95,8 @@ OVERZICHT_STATIONS = {
     "hank": (732, 381, "Hank", -1),
 }
 
-PAGINA = fitz.Rect(0, 0, 793.76, 446.51)
-INZET = fitz.Rect(493, 272, 789, 438.5)
+PAGINA = pymupdf.Rect(0, 0, 793.76, 446.51)
+INZET = pymupdf.Rect(493, 272, 789, 438.5)
 BLAUW = (0.1, 0.3, 0.85)
 ROOD = (0.9, 0.05, 0.05)
 GRIJS = (0.35, 0.35, 0.35)
@@ -194,16 +194,16 @@ def _pijl(pagina, x, y, ux, uy, richting, lengte=20.0, punt=6.0):
     # Ebrichting is de referentie; vloed tekent de pijl andersom.
     dx, dy = (ux, uy) if richting < 0 else (-ux, -uy)
     kleur = BLAUW if richting > 0 else ROOD
-    staart = fitz.Point(x - dx * lengte / 2, y - dy * lengte / 2)
-    top = fitz.Point(x + dx * lengte / 2, y + dy * lengte / 2)
-    basis = top - fitz.Point(dx, dy) * punt
-    loodrecht = fitz.Point(-dy, dx) * (punt / 2)
+    staart = pymupdf.Point(x - dx * lengte / 2, y - dy * lengte / 2)
+    top = pymupdf.Point(x + dx * lengte / 2, y + dy * lengte / 2)
+    basis = top - pymupdf.Point(dx, dy) * punt
+    loodrecht = pymupdf.Point(-dy, dx) * (punt / 2)
     pagina.draw_line(staart, basis, color=kleur, width=1.2)
     pagina.draw_polyline([top, basis + loodrecht, basis - loodrecht, top], color=kleur, fill=kleur, width=0.5)
 
 
 def render_uur_jpg(toestand: Dict, titel: str, detail_kaart: str, overzicht_kaart: str, schaal: float = 1.5) -> bytes:
-    doc = fitz.open()
+    doc = pymupdf.open()
     pagina = doc.new_page(width=PAGINA.width, height=PAGINA.height)
     pagina.insert_image(PAGINA, filename=detail_kaart)
     for x, y, ux, uy, r in toestand["kreken"]:
@@ -224,12 +224,12 @@ def render_uur_jpg(toestand: Dict, titel: str, detail_kaart: str, overzicht_kaar
         px, py = inzet(x, y)
         pagina.draw_circle((px, py), 3, color=(1, 1, 1), fill=(0, 0, 0), width=0.8)
         tekst = f"{label} {toestand['standen'][code]}"
-        breedte = fitz.get_text_length(tekst, fontsize=6.5) if kant < 0 else 0
+        breedte = pymupdf.get_text_length(tekst, fontsize=6.5) if kant < 0 else 0
         pagina.insert_text((px + 4 * kant - breedte, py - 3), tekst, fontsize=6.5, color=(0, 0, 0))
     pagina.draw_rect(INZET, color=(0, 0, 0), width=0.8)
 
     # Titel, legenda en bronvermelding.
-    pagina.draw_rect(fitz.Rect(4, 410, 300, 444), color=None, fill=(1, 1, 1), fill_opacity=0.85)
+    pagina.draw_rect(pymupdf.Rect(4, 410, 300, 444), color=None, fill=(1, 1, 1), fill_opacity=0.85)
     pagina.insert_text((8, 422), titel, fontsize=10, color=(0, 0, 0))
     _pijl(pagina, 16, 435, -1, 0, 1, lengte=14, punt=5)
     pagina.insert_text((26, 438), "opkomend (vloed)", fontsize=7, color=BLAUW)
@@ -239,4 +239,4 @@ def render_uur_jpg(toestand: Dict, titel: str, detail_kaart: str, overzicht_kaar
     pagina.insert_text((184, 438), "kentering", fontsize=7, color=GRIJS)
     pagina.insert_text((INZET.x0 + 2, INZET.y1 + 6), "kaart © OpenStreetMap-bijdragers · waterstanden cm NAP: Rijkswaterstaat",
                        fontsize=5, color=(0.2, 0.2, 0.2))
-    return pagina.get_pixmap(matrix=fitz.Matrix(schaal, schaal), alpha=False).tobytes("jpg", jpg_quality=80)
+    return pagina.get_pixmap(matrix=pymupdf.Matrix(schaal, schaal), alpha=False).tobytes("jpg", jpg_quality=80)

@@ -2,6 +2,19 @@
 
 Per versie de wijzigingen, gelijk aan de releasenotes op GitHub (https://github.com/reinoud/getijden_iframe/releases). De nieuwste versie staat bovenaan.
 
+## 1.1.1 (2026-12-11)
+
+**Image** (linux/amd64), gescand met trivy vóór de push:
+- `ghcr.io/reinoud/getijden-iframe:1.1.1`
+
+Ook beschikbaar onder de tags `1.1` en `latest`. Bij de release staat een SBOM in CycloneDX-formaat: `getijden-iframe-1.1.1.cdx.json`.
+
+**Bijwerken vanaf 1.1.0.** Geen nieuwe instelling. Het image is groter, ongeveer 480 MB in plaats van 270 MB, omdat PyMuPDF 2.2 extra pakketten meeneemt.
+
+**Onderhoud**
+- gunicorn 22.0.0 naar 27.0.1, Flask 3.0.3 naar 3.1.3, PyMuPDF 1.26.0 naar 2.2.
+- De stroomkaart gebruikt `import pymupdf` in plaats van de verouderde naam `fitz`.
+
 ## 1.1.0 (2026-12-11)
 
 **Image** (linux/amd64), gescand met trivy vóór de push:
