@@ -40,6 +40,8 @@ De stroomrichtingen komen uit een eenvoudig ketenmodel (`stroming.py`): water st
 De kreken vormen een keten van Dordrecht (Wantij) naar het oosten, met een doorgang naar de Beneden Merwede
 bij Sliedrecht. Elk knooppunt heeft berging, zodat het binnenwater achterloopt op de rivier. Invoer zijn de
 waterstanden van Dordrecht, Werkendam, Moerdijk en Hank.
+Bij de doorgang wordt niet gemeten; het model neemt daar de waterstand van Werkendam, een uur later.
+Die benadering blijft zo (besluit 2026-12-11).
 Blauw is opkomend water (vloed), rood aflopend water (eb), een grijze stip is kentering. De parameters zijn
 geijkt op de pijlen uit een presentatie; het model is een benadering, geen navigatiehulp.
 De dagberekening en de plaatjes worden per proces in het geheugen gecachet (30 minuten).
