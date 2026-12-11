@@ -1,4 +1,4 @@
 Flask==3.0.3
 gunicorn==27.0.1
-PyMuPDF==1.26.0
+PyMuPDF==2.2
 
