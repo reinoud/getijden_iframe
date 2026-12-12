@@ -25,6 +25,16 @@
         const doel = e.clientX - r.left < r.width / 2 ? vorige : volgende;
         if (doel) window.location.href = doel;
       });
+      document.addEventListener('keydown', (e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        const doel = e.key === 'ArrowLeft'  ? vorige
+                   : e.key === 'ArrowRight' ? volgende
+                   : null;
+        if (doel) {
+          e.preventDefault();
+          window.location.href = doel;
+        }
+      });
     </script>
   </body>
 </html>

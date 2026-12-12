@@ -2,6 +2,18 @@
 
 Per versie de wijzigingen, gelijk aan de releasenotes op GitHub (https://github.com/reinoud/getijden_iframe/releases). De nieuwste versie staat bovenaan.
 
+## 1.1.2 (2026-12-12)
+
+**Image** (linux/amd64), gescand met trivy vóór de push:
+- `ghcr.io/reinoud/getijden-iframe:1.1.2`
+
+Ook beschikbaar onder de tags `1.1` en `latest`. Bij de release staat een SBOM in CycloneDX-formaat: `getijden-iframe-1.1.2.cdx.json`.
+
+**Bijwerken vanaf 1.1.1.** Geen nieuwe instelling.
+
+**Nieuw**
+- Op de kijkpagina per uur (`/stroming/<datum>/<uur>`) gaat pijl links naar een uur eerder en pijl rechts naar een uur later, ook over de dag heen. Met Ctrl, Alt, Cmd of Shift erbij doet de pagina niets, zodat de sneltoetsen van de browser blijven werken.
+
 ## 1.1.1 (2026-12-11)
 
 **Image** (linux/amd64), gescand met trivy vóór de push:
