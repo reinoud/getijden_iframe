@@ -456,15 +456,21 @@ def stroomatlas_redirect():
 
 @app.route("/stroming")
 def stroming_page():
+    nu = datetime.now(TIMEZONE)
     try:
-        selected_day = _validate_api_date(request.args.get("date"))
+        selected_day = _validate_api_date(request.args.get("date") or nu.date().isoformat())
     except ValueError:
-        selected_day = datetime.now(TIMEZONE).date()
+        selected_day = nu.date()
+    # Vandaag begint bij het huidige uur, een andere dag om middernacht.
+    start = datetime.combine(selected_day, datetime.min.time()) + timedelta(
+        hours=nu.hour if selected_day == nu.date() else 0
+    )
+    momenten = [start + timedelta(hours=h) for h in range(24)]
     return render_template(
         "stroming.html",
         selected_date=selected_day.isoformat(),
-        date_options=_date_options_with_labels(datetime.now(TIMEZONE).date()),
-        hours=[f"{h:02d}:00" for h in range(24)],
+        date_options=_date_options_with_labels(nu.date()),
+        hours=[(m.date().isoformat(), m.hour, f"{m.hour:02d}:00") for m in momenten],
     )
 
 

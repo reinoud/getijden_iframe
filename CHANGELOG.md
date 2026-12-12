@@ -2,6 +2,18 @@
 
 Per versie de wijzigingen, gelijk aan de releasenotes op GitHub (https://github.com/reinoud/getijden_iframe/releases). De nieuwste versie staat bovenaan.
 
+## 1.1.3 (2026-12-12)
+
+**Image** (linux/amd64), gescand met trivy vóór de push:
+- `ghcr.io/reinoud/getijden-iframe:1.1.3`
+
+Ook beschikbaar onder de tags `1.1` en `latest`. Bij de release staat een SBOM in CycloneDX-formaat: `getijden-iframe-1.1.3.cdx.json`.
+
+**Bijwerken vanaf 1.1.2.** Geen nieuwe instelling.
+
+**Gewijzigd**
+- Het overzicht op `/stroming` begint voor vandaag bij het huidige uur en toont de 24 uur daarna, dus tot in de volgende dag. Kies je een andere datum, dan begint het overzicht om 00:00 van die dag.
+
 ## 1.1.2 (2026-12-12)
 
 **Image** (linux/amd64), gescand met trivy vóór de push:

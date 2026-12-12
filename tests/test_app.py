@@ -1,4 +1,5 @@
 import math
+import re
 import threading
 import time
 import unittest
@@ -247,6 +248,26 @@ class TideAppTests(unittest.TestCase):
         response = self.client.get("/stroming")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_data(as_text=True).count("<img "), 24)
+
+    def test_stroming_page_starts_today_at_current_hour(self):
+        def verwacht(nu):
+            start = app.datetime.combine(nu.date(), app.datetime.min.time()) + app.timedelta(hours=nu.hour)
+            laatste = start + app.timedelta(hours=23)
+            return (f"/stroming/{start.date()}/{start.hour}.jpg", f"/stroming/{laatste.date()}/{laatste.hour}.jpg")
+
+        voor = verwacht(app.datetime.now(app.TIMEZONE))
+        html = self.client.get("/stroming").get_data(as_text=True)
+        na = verwacht(app.datetime.now(app.TIMEZONE))
+        srcs = re.findall(r'src="(/stroming/[^"]+\.jpg)"', html)
+        self.assertEqual(len(srcs), 24)
+        # Het verzoek kan over een heel uur heen lopen.
+        self.assertIn((srcs[0], srcs[-1]), {voor, na})
+        nu = app.datetime.now(app.TIMEZONE)
+        morgen = (nu.date() + app.timedelta(days=1)).isoformat()
+        html = self.client.get(f"/stroming?date={morgen}").get_data(as_text=True)
+        srcs = re.findall(r'src="(/stroming/[^"]+\.jpg)"', html)
+        self.assertEqual(srcs[0], f"/stroming/{morgen}/0.jpg")
+        self.assertEqual(srcs[-1], f"/stroming/{morgen}/23.jpg")
 
     def test_stroming_uur_links_to_neighbouring_hours(self):
         vandaag = app.datetime.now(app.TIMEZONE).date()

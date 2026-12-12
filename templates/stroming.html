@@ -39,9 +39,9 @@
         Het model is een benadering op basis van de waterstanden bij Dordrecht, Werkendam, Moerdijk en Hank.
       </p>
       <div class="plaatjes">
-        {% for h in hours %}
+        {% for datum, uur, h in hours %}
         <figure>
-          <a href="/stroming/{{ selected_date }}/{{ loop.index0 }}"><img loading="lazy" src="/stroming/{{ selected_date }}/{{ loop.index0 }}.jpg" alt="Stroomrichtingen om {{ h }}" /></a>
+          <a href="/stroming/{{ datum }}/{{ uur }}"><img loading="lazy" src="/stroming/{{ datum }}/{{ uur }}.jpg" alt="Stroomrichtingen op {{ datum }} om {{ h }}" /></a>
           <figcaption>{{ h }}</figcaption>
         </figure>
         {% endfor %}
