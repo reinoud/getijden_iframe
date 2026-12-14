@@ -1,5 +1,7 @@
 import math
+import os
 import re
+import tempfile
 import threading
 import time
 import unittest
@@ -12,6 +14,12 @@ import app
 class TideAppTests(unittest.TestCase):
     def setUp(self):
         self.client = app.app.test_client()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache_root = os.path.join(tmp.name, "getijden-cache")
+        patcher = patch.object(app, "STROMING_CACHE_MAP", self.cache_root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_find_high_low_detects_turning_points(self):
         day = date(2026, 5, 14)
@@ -148,9 +156,17 @@ class TideAppTests(unittest.TestCase):
         t0 = datetime.fromisoformat(f"{dag.isoformat()}T00:00:00+01:00") - timedelta(hours=1)
         return [app.TidePoint(t0 + timedelta(minutes=10 * i), 50.0 + 40 * math.sin(i / 12.0), "meting") for i in range(160)]
 
+    def _versiemap(self):
+        return os.path.join(self.cache_root, app.STROMING_CODE_VERSIE)
+
+    def _plaatjespad(self, dag, uur):
+        return os.path.join(self._versiemap(), f"{dag.isoformat()}-{uur:02d}.jpg")
+
+    def _vraag_plaatje(self, dag, uur):
+        return self.client.get(f"/stroming/{dag.isoformat()}/{uur}.jpg")
+
     def _reset_cache(self):
         app._dag_cache.clear()
-        app._jpg_cache.clear()
         app._dag_locks.clear()
 
     def test_index_renders_without_atlas(self):
@@ -162,7 +178,9 @@ class TideAppTests(unittest.TestCase):
         self._reset_cache()
         vandaag = datetime.now(app.TIMEZONE).date()
         morgen = vandaag + timedelta(days=1)
-        app._jpg_cache[(morgen, 3)] = b"\xff\xd8gecached"
+        os.makedirs(self._versiemap())
+        with open(self._plaatjespad(morgen, 3), "wb") as f:
+            f.write(b"\xff\xd8gecached")
         vrijgeven = threading.Event()
 
         def traag(dag, code):
@@ -224,6 +242,115 @@ class TideAppTests(unittest.TestCase):
             self.assertEqual(calls, len(app.stroming.STATIONS))
             self.assertEqual(self.client.get(f"/stroming/{dag.isoformat()}/10.jpg").status_code, 200)
             self.assertEqual(merge_mock.call_count, calls)
+
+    def test_image_comes_from_disk_without_redrawing(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date()
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)):
+            eerste = self._vraag_plaatje(dag, 9).get_data()
+        self._reset_cache()  # andere worker: geheugen leeg, bestand er nog
+        with patch("app._merge_points") as merge_mock, patch("app.stroming.render_uur_jpg") as render_mock:
+            tweede = self._vraag_plaatje(dag, 9)
+        self.assertEqual(tweede.get_data(), eerste)
+        merge_mock.assert_not_called()
+        render_mock.assert_not_called()
+
+    def test_image_of_today_expires_after_30_minutes(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date()
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)):
+            self._vraag_plaatje(dag, 9)
+            self._reset_cache()
+            pad = self._plaatjespad(dag, 9)
+            oud = time.time() - 31 * 60
+            os.utime(pad, (oud, oud))
+            with patch("app.stroming.render_uur_jpg", wraps=app.stroming.render_uur_jpg) as render_mock:
+                self._vraag_plaatje(dag, 9)
+            self.assertEqual(render_mock.call_count, 1)
+            self.assertGreater(os.stat(pad).st_mtime, oud + 60)
+
+    def test_image_redrawn_when_day_recalculated_after_file(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date()
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)):
+            self._vraag_plaatje(dag, 9)
+            pad = self._plaatjespad(dag, 9)
+            oud = time.time() - 60  # bestand ouder dan de dagberekening in deze worker
+            os.utime(pad, (oud, oud))
+            with patch("app.stroming.render_uur_jpg", wraps=app.stroming.render_uur_jpg) as render_mock:
+                self._vraag_plaatje(dag, 9)
+        self.assertEqual(render_mock.call_count, 1)
+
+    def test_past_day_stays_valid_and_gets_long_browser_cache(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date() - timedelta(days=3)
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)):
+            eerste = self._vraag_plaatje(dag, 9)
+            self.assertIn("max-age=86400", eerste.headers["Cache-Control"])
+            self._reset_cache()
+            pad = self._plaatjespad(dag, 9)
+            oud = time.time() - 2 * 3600
+            os.utime(pad, (oud, oud))
+            with patch("app._merge_points") as merge_mock:
+                tweede = self._vraag_plaatje(dag, 9)
+        merge_mock.assert_not_called()
+        self.assertEqual(tweede.get_data(), eerste.get_data())
+        self.assertIn("max-age=86400", tweede.headers["Cache-Control"])
+
+    def test_yesterday_gets_short_browser_cache(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date() - timedelta(days=1)
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)):
+            response = self._vraag_plaatje(dag, 9)
+        # rond middernacht kan gisteren tijdens het verzoek eergisteren worden
+        verwacht = "max-age=1800" if datetime.now(app.TIMEZONE).date() - dag == timedelta(days=1) else "max-age=86400"
+        self.assertIn(verwacht, response.headers["Cache-Control"])
+
+    def test_past_day_drawn_while_recent_is_redrawn(self):
+        """Een plaatje getekend toen de dag nog vandaag was, mag niet 7 dagen blijven staan."""
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date() - timedelta(days=3)
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)):
+            self._vraag_plaatje(dag, 9)
+        self._reset_cache()
+        toen = datetime.combine(dag, datetime.min.time(), tzinfo=app.TIMEZONE).timestamp() + 10 * 3600
+        os.utime(self._plaatjespad(dag, 9), (toen, toen))
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)) as merge_mock:
+            response = self._vraag_plaatje(dag, 9)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(merge_mock.call_count, len(app.stroming.STATIONS))
+        self.assertGreater(os.stat(self._plaatjespad(dag, 9)).st_mtime, toen)
+
+    def test_write_removes_other_versions_and_old_files(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date()
+        andere = os.path.join(self.cache_root, "000000000000")
+        os.makedirs(andere)
+        open(os.path.join(andere, "x.jpg"), "wb").close()
+        os.makedirs(self._versiemap())
+        oud_pad = self._plaatjespad(dag - timedelta(days=20), 1)
+        recent_pad = self._plaatjespad(dag - timedelta(days=2), 1)
+        for pad in (oud_pad, recent_pad):
+            open(pad, "wb").close()
+        acht_dagen = time.time() - 8 * 24 * 3600
+        os.utime(oud_pad, (acht_dagen, acht_dagen))
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)):
+            self._vraag_plaatje(dag, 9)
+        self.assertFalse(os.path.exists(andere))
+        self.assertFalse(os.path.exists(oud_pad))
+        self.assertTrue(os.path.exists(recent_pad))
+        self.assertTrue(os.path.exists(self._plaatjespad(dag, 9)))
+
+    def test_write_failure_still_serves_image(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date()
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)), \
+                patch("app.os.replace", side_effect=OSError("schijf vol")):
+            response = self._vraag_plaatje(dag, 9)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_data().startswith(b"\xff\xd8"))
+        self.assertFalse(os.path.exists(self._plaatjespad(dag, 9)))
+        self.assertEqual(os.listdir(self._versiemap()), [])  # geen tijdelijk bestand achtergebleven
 
     def test_stroming_image_rejects_bad_hour_and_date(self):
         dag = datetime.now(app.TIMEZONE).date().isoformat()

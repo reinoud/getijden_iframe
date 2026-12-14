@@ -1,7 +1,10 @@
 import calendar
+import hashlib
 import json
 import os
 import re
+import shutil
+import tempfile
 import threading
 import time
 from collections import OrderedDict
@@ -28,11 +31,14 @@ MIN_API_DAY_OFFSET = -31
 MAX_API_DAY_OFFSET = 183
 STROMING_CACHE_TTL = 30 * 60
 STROMING_MAX_DAGEN = 20
-STROMING_MAX_PLAATJES = 200
+STROMING_VERLEDEN_TTL = 7 * 24 * 3600
+STROMING_CACHE_MAP = os.path.join(tempfile.gettempdir(), "getijden-cache")
 STROMING_GEEN_DATA_TTL = 5 * 60
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 KAART_DETAIL = os.path.join(BASE_DIR, "static", "kaart_detail.jpg")
 KAART_OVERZICHT = os.path.join(BASE_DIR, "static", "kaart_overzicht.jpg")
+with open(os.path.join(BASE_DIR, "stroming.py"), "rb") as _f:
+    STROMING_CODE_VERSIE = hashlib.sha256(_f.read()).hexdigest()[:12]
 LOCATION_CODE_RE = re.compile(r"^[a-z0-9._-]+$", re.IGNORECASE)
 DUTCH_WEEKDAYS = [
     "maandag",
@@ -69,8 +75,8 @@ class TidePoint:
 
 _location_cache: List[Dict[str, str]] = []
 _location_cache_expires_at: datetime | None = None
-_dag_cache: "OrderedDict[date, Tuple[float, List[Dict]]]" = OrderedDict()
-_jpg_cache: "OrderedDict[Tuple[date, int], bytes]" = OrderedDict()
+# (monotonic, toestanden, wandklok) per datum; de wandklok vergelijkt met de mtime van plaatjes op schijf
+_dag_cache: "OrderedDict[date, Tuple[float, List[Dict] | None, float]]" = OrderedDict()
 _dag_lock = threading.Lock()  # beschermt alleen de dicts, nooit een RWS-aanroep
 _dag_locks: Dict[date, threading.Lock] = {}
 
@@ -311,27 +317,81 @@ def _bereken_dag_gecached(dag: date) -> List[Dict] | None:
             reeksen[sleutel] = raster
         toestanden = stroming.bereken_dag(reeksen) if reeksen else None
         with _dag_lock:
-            _dag_cache[dag] = (time.monotonic(), toestanden)
+            _dag_cache[dag] = (time.monotonic(), toestanden, time.time())
             while len(_dag_cache) > STROMING_MAX_DAGEN:
                 oud, _ = _dag_cache.popitem(last=False)
                 _dag_locks.pop(oud, None)
         return toestanden
 
 
-def _stroming_jpg(dag: date, uur: int) -> bytes | None:
-    sleutel = (dag, uur)
-    with _dag_lock:
-        if sleutel in _jpg_cache:
-            return _jpg_cache[sleutel]
+def _is_verleden(dag: date, vandaag: date) -> bool:
+    """Dagen voor gisteren veranderen niet meer; gisteren, vandaag en later wel."""
+    return dag < vandaag - timedelta(days=1)
+
+
+def _ruim_cache_op(versiemap: str) -> None:
+    """Verwijdert submappen van andere versies en bestanden ouder dan 7 dagen in de huidige versiemap."""
+    root = os.path.dirname(versiemap)
+    for naam in os.listdir(root):
+        pad = os.path.join(root, naam)
+        if pad != versiemap:
+            shutil.rmtree(pad, ignore_errors=True)
+    grens = time.time() - STROMING_VERLEDEN_TTL
+    for naam in os.listdir(versiemap):
+        pad = os.path.join(versiemap, naam)
+        try:
+            if os.stat(pad).st_mtime < grens:
+                os.remove(pad)
+        except OSError:
+            pass  # door de andere worker al opgeruimd
+
+
+def _schrijf_plaatje(pad: str, data: bytes) -> None:
+    """Atomair schrijven; een fout mag het verzoek niet laten falen."""
+    versiemap = os.path.dirname(pad)
+    try:
+        os.makedirs(versiemap, exist_ok=True)
+        fd, tijdelijk = tempfile.mkstemp(dir=versiemap, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            os.replace(tijdelijk, pad)
+        except BaseException:
+            try:
+                os.remove(tijdelijk)
+            except OSError:
+                pass
+            raise
+        _ruim_cache_op(versiemap)
+    except OSError:
+        app.logger.exception("stroomplaatje niet naar schijf geschreven: %s", pad)
+
+
+def _stroming_jpg(dag: date, uur: int, vandaag: date | None = None) -> bytes | None:
+    vandaag = vandaag or datetime.now(TIMEZONE).date()
+    pad = os.path.join(STROMING_CACHE_MAP, STROMING_CODE_VERSIE, f"{dag.isoformat()}-{uur:02d}.jpg")
+    verleden = _is_verleden(dag, vandaag)
+    try:
+        mtime = os.stat(pad).st_mtime
+        if time.time() - mtime < (STROMING_VERLEDEN_TTL if verleden else STROMING_CACHE_TTL):
+            with _dag_lock:
+                berekend = _dag_cache[dag][2] if dag in _dag_cache else 0.0
+            # een nieuwere dagberekening in deze worker betekent verse data: opnieuw tekenen
+            vers = berekend <= mtime
+            if verleden:
+                # alleen een plaatje dat getekend is nadat de dag verleden werd, ligt vast
+                vers = mtime >= datetime.combine(dag + timedelta(days=2), datetime.min.time(), tzinfo=TIMEZONE).timestamp()
+            if vers:
+                with open(pad, "rb") as f:
+                    return f.read()
+    except OSError:
+        pass
     toestanden = _bereken_dag_gecached(dag)
     if toestanden is None:
         return None
     titel = f"{_format_date_label_nl(dag)}, {uur:02d}:00"
     data = stroming.render_uur_jpg(toestanden[uur], titel, KAART_DETAIL, KAART_OVERZICHT)
-    with _dag_lock:
-        _jpg_cache[sleutel] = data
-        while len(_jpg_cache) > STROMING_MAX_PLAATJES:
-            _jpg_cache.popitem(last=False)
+    _schrijf_plaatje(pad, data)
     return data
 
 
@@ -508,15 +568,17 @@ def stroming_image(datum: str, uur: int):
         return _json_bad_request(str(exc))
     if not 0 <= uur <= 23:
         return jsonify({"error": "uur moet tussen 0 en 23 liggen"}), 404
+    vandaag = datetime.now(TIMEZONE).date()
     try:
-        data = _stroming_jpg(dag, uur)
+        data = _stroming_jpg(dag, uur, vandaag)
     except Exception:  # pragma: no cover
         app.logger.exception("stroomkaart mislukt voor %s %s", dag, uur)
         return jsonify({"error": "stroomkaart kon niet worden gemaakt"}), 502
     if data is None:
         return jsonify({"error": "waterstanddata niet beschikbaar voor deze datum"}), 503
     response = app.response_class(data, mimetype="image/jpeg")
-    response.headers["Cache-Control"] = "public, max-age=1800"
+    max_age = 86400 if _is_verleden(dag, vandaag) else 1800
+    response.headers["Cache-Control"] = f"public, max-age={max_age}"
     return response
 
 

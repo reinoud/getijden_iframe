@@ -44,7 +44,7 @@ Bij de doorgang wordt niet gemeten; het model neemt daar de waterstand van Werke
 Die benadering blijft zo (besluit 2026-12-11).
 Blauw is opkomend water (vloed), rood aflopend water (eb), een grijze stip is kentering. De parameters zijn
 geijkt op de pijlen uit een presentatie; het model is een benadering, geen navigatiehulp.
-De dagberekening en de plaatjes worden per proces in het geheugen gecachet (30 minuten).
+De dagberekening wordt per proces in het geheugen gecachet (30 minuten). De plaatjes staan als bestand in een cachemap in de tijdelijke map van de container, die de workers delen en die een herstart niet overleeft. Plaatjes van gisteren en later gaan na 30 minuten opnieuw door de tekencode, die van eerdere dagen blijven 7 dagen staan en krijgen 24 uur browsercache.
 
 Bronvermelding: kaart &copy; OpenStreetMap-bijdragers.
 

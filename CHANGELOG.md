@@ -2,6 +2,22 @@
 
 Per versie de wijzigingen, gelijk aan de releasenotes op GitHub (https://github.com/reinoud/getijden_iframe/releases). De nieuwste versie staat bovenaan.
 
+## 1.1.5 (2026-12-14)
+
+**Image** (linux/amd64), gescand met trivy vóór de push:
+- `ghcr.io/reinoud/getijden-iframe:1.1.5`
+
+Ook beschikbaar onder de tags `1.1` en `latest`. Bij de release staat een SBOM in CycloneDX-formaat: `getijden-iframe-1.1.5.cdx.json`.
+
+**Bijwerken vanaf 1.1.4.** Geen nieuwe instelling.
+
+**Gewijzigd**
+- De uurplaatjes van `/stroming` worden als bestand in een schijfcache bewaard, die beide workers delen. Een plaatje wordt zo één keer getekend in plaats van per worker.
+- Plaatjes van dagen vóór gisteren blijven 7 dagen in de cache en krijgen 24 uur browsercache. Gisteren, vandaag en later houden 30 minuten.
+
+**Opgelost**
+- Plaatjes van vandaag en later werden na de eerste keer niet meer ververst, ook niet als de waterstanden veranderden.
+
 ## 1.1.4 (2026-12-14)
 
 **Image** (linux/amd64), gescand met trivy vóór de push:
