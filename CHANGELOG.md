@@ -2,6 +2,18 @@
 
 Per versie de wijzigingen, gelijk aan de releasenotes op GitHub (https://github.com/reinoud/getijden_iframe/releases). De nieuwste versie staat bovenaan.
 
+## 1.1.6 (2026-12-14)
+
+**Image** (linux/amd64), gescand met trivy vóór de push:
+- `ghcr.io/reinoud/getijden-iframe:1.1.6`
+
+Ook beschikbaar onder de tags `1.1` en `latest`. Bij de release staat een SBOM in CycloneDX-formaat: `getijden-iframe-1.1.6.cdx.json`.
+
+**Bijwerken vanaf 1.1.5.** Geen verplichte instelling. Gebruikte je `TMPDIR` om de cache op een volume te zetten, gebruik dan `CACHEDIR`. Zonder `CACHEDIR` blijft `TMPDIR` werken. Zie het voorbeeld met Docker Compose in de README.
+
+**Nieuw**
+- De variabele `CACHEDIR` bepaalt waar de cache van de stroomplaatjes staat. De app gebruikt daarin de submap `getijden-cache`. Zonder `CACHEDIR` blijft de cache in de tijdelijke map staan.
+
 ## 1.1.5 (2026-12-14)
 
 **Image** (linux/amd64), gescand met trivy vóór de push:

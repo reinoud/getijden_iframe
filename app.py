@@ -32,7 +32,8 @@ MAX_API_DAY_OFFSET = 183
 STROMING_CACHE_TTL = 30 * 60
 STROMING_MAX_DAGEN = 20
 STROMING_VERLEDEN_TTL = 7 * 24 * 3600
-STROMING_CACHE_MAP = os.path.join(tempfile.gettempdir(), "getijden-cache")
+# Altijd een eigen submap: het opruimen verwijdert alles naast de huidige versiemap.
+STROMING_CACHE_MAP = os.path.join(os.getenv("CACHEDIR") or tempfile.gettempdir(), "getijden-cache")
 STROMING_GEEN_DATA_TTL = 5 * 60
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 KAART_DETAIL = os.path.join(BASE_DIR, "static", "kaart_detail.jpg")

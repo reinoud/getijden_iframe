@@ -1,6 +1,8 @@
 import math
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -412,6 +414,14 @@ class TideAppTests(unittest.TestCase):
         self.assertEqual(self.client.get("/stroming/2100-01-01/3").status_code, 400)
 
 
+class CacheDirTests(unittest.TestCase):
+    def test_cachedir_sets_cache_root_with_subfolder(self):
+        script = "import app; print(app.STROMING_CACHE_MAP)"
+        cwd = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        env = dict(os.environ, CACHEDIR="/cache")
+        uit = subprocess.run([sys.executable, "-c", script], cwd=cwd, env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(uit.stdout.strip(), os.path.join("/cache", "getijden-cache"))
+
+
 if __name__ == "__main__":
     unittest.main()
-
