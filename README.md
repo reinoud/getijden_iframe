@@ -44,7 +44,7 @@ Bij de doorgang wordt niet gemeten; het model neemt daar de waterstand van Werke
 Die benadering blijft zo (besluit 2026-12-11).
 Blauw is opkomend water (vloed), rood aflopend water (eb), een grijze stip is kentering. De parameters zijn
 geijkt op de pijlen uit een presentatie; het model is een benadering, geen navigatiehulp.
-De dagberekening wordt per proces in het geheugen gecachet (30 minuten). De plaatjes staan als bestand in een cachemap in de tijdelijke map van de container, die de workers delen en die een herstart niet overleeft. Plaatjes van gisteren en later gaan na 30 minuten opnieuw door de tekencode, die van eerdere dagen blijven 7 dagen staan en krijgen 24 uur browsercache.
+De dagberekening wordt per proces in het geheugen gecachet (30 minuten). De plaatjes staan als bestand in een cachemap in de tijdelijke map van de container, die de workers delen (`<TMPDIR>/getijden-cache`). Zonder volume overleeft de cache een herstart van de container niet. Wil je de cache bewaren, zet dan `TMPDIR` op een gekoppeld volume, zoals in het voorbeeld met Docker Compose hieronder. Plaatjes van gisteren en later gaan na 30 minuten opnieuw door de tekencode, die van eerdere dagen blijven 7 dagen staan en krijgen 24 uur browsercache.
 
 Bronvermelding: kaart &copy; OpenStreetMap-bijdragers.
 
@@ -141,10 +141,19 @@ services:
     restart: unless-stopped
     ports:
       - 127.0.0.1:8000:8000
+    environment:
+      TMPDIR: /cache
+    volumes:
+      - getijden-cache:/cache
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
       timeout: 10s
       retries: 3
+
+volumes:
+  getijden-cache:
 ```
+
+The volume `getijden-cache` keeps the cached flow images across container restarts. Without `TMPDIR` and the volume the app works the same, but the cache starts empty after every restart.
 

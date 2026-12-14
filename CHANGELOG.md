@@ -9,7 +9,7 @@ Per versie de wijzigingen, gelijk aan de releasenotes op GitHub (https://github.
 
 Ook beschikbaar onder de tags `1.1` en `latest`. Bij de release staat een SBOM in CycloneDX-formaat: `getijden-iframe-1.1.5.cdx.json`.
 
-**Bijwerken vanaf 1.1.4.** Geen nieuwe instelling.
+**Bijwerken vanaf 1.1.4.** Geen verplichte instelling. De cache staat in `<TMPDIR>/getijden-cache`. Wil je dat de cache een herstart van de container overleeft, zet dan `TMPDIR` op een gekoppeld volume, bijvoorbeeld `TMPDIR=/cache` met een volume op `/cache`. Zie het voorbeeld met Docker Compose in de README.
 
 **Gewijzigd**
 - De uurplaatjes van `/stroming` worden als bestand in een schijfcache bewaard, die beide workers delen. Een plaatje wordt zo één keer getekend in plaats van per worker.
