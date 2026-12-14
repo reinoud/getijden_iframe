@@ -2,6 +2,18 @@
 
 Per versie de wijzigingen, gelijk aan de releasenotes op GitHub (https://github.com/reinoud/getijden_iframe/releases). De nieuwste versie staat bovenaan.
 
+## 1.1.4 (2026-12-14)
+
+**Image** (linux/amd64), gescand met trivy vóór de push:
+- `ghcr.io/reinoud/getijden-iframe:1.1.4`
+
+Ook beschikbaar onder de tags `1.1` en `latest`. Bij de release staat een SBOM in CycloneDX-formaat: `getijden-iframe-1.1.4.cdx.json`.
+
+**Bijwerken vanaf 1.1.3.** Geen nieuwe instelling.
+
+**Nieuw**
+- Elk uurplaatje van `/stroming` heeft linksonder een grafiekje met de waterstanden van die dag bij Dordrecht, Werkendam, Moerdijk en Hank, in cm NAP. Een rode streep markeert het uur van het plaatje.
+
 ## 1.1.3 (2026-12-12)
 
 **Image** (linux/amd64), gescand met trivy vóór de push:

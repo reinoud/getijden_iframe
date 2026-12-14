@@ -100,6 +100,13 @@ INZET = pymupdf.Rect(493, 272, 789, 438.5)
 BLAUW = (0.1, 0.3, 0.85)
 ROOD = (0.9, 0.05, 0.05)
 GRIJS = (0.35, 0.35, 0.35)
+GRAFIEK = pymupdf.Rect(4, 316, 258, 408)
+GRAFIEK_KLEUREN = {
+    "dordrecht": (0.0, 0.2, 0.45),
+    "werkendam": (0.95, 0.75, 0.0),
+    "moerdijk": (0.1, 0.6, 0.25),
+    "hank": (0.6, 0.2, 0.6),
+}
 
 
 def naar_raster(punten: Sequence, dag: date) -> List[float] | None:
@@ -183,7 +190,7 @@ def bereken_dag(reeksen: Dict[str, List[float]]) -> List[Dict]:
             for naam, (vloed, eb) in RIVIEREN.items()
         }
         standen = {k: round(v[i]) for k, v in reeksen.items()}
-        resultaat.append({"uur": uur, "kreken": kreken, "rivieren": rivieren, "standen": standen})
+        resultaat.append({"uur": uur, "kreken": kreken, "rivieren": rivieren, "standen": standen, "reeksen": reeksen})
     return resultaat
 
 
@@ -200,6 +207,39 @@ def _pijl(pagina, x, y, ux, uy, richting, lengte=20.0, punt=6.0):
     loodrecht = pymupdf.Point(-dy, dx) * (punt / 2)
     pagina.draw_line(staart, basis, color=kleur, width=1.2)
     pagina.draw_polyline([top, basis + loodrecht, basis - loodrecht, top], color=kleur, fill=kleur, width=0.5)
+
+
+def _grafiek(pagina, reeksen: Dict[str, List[float]], uur: int):
+    """Waterstanden van de vier meetpunten over de dag, met een streep op het uur."""
+    vak = pymupdf.Rect(GRAFIEK.x0 + 22, GRAFIEK.y0 + 6, GRAFIEK.x1 - 62, GRAFIEK.y1 - 12)
+    laag = min(min(r) for r in reeksen.values())
+    hoog = max(max(r) for r in reeksen.values())
+    stap = 50 if hoog - laag > 120 else 25
+    y0 = stap * int(laag // stap)
+    y1 = max(y0 + stap, stap * -int(-hoog // stap))  # vlakke reeks: geen deling door nul
+
+    def punt(i, cm):
+        return (vak.x0 + i / STAPPEN_PER_DAG * vak.width, vak.y1 - (cm - y0) / (y1 - y0) * vak.height)
+
+    pagina.draw_rect(GRAFIEK, color=None, fill=(1, 1, 1), fill_opacity=0.85)
+    for cm in range(y0, y1 + 1, stap):
+        y = punt(0, cm)[1]
+        pagina.draw_line((vak.x0, y), (vak.x1, y), color=(0.8, 0.8, 0.8), width=0.4)
+        tekst = str(cm)
+        pagina.insert_text((vak.x0 - 3 - pymupdf.get_text_length(tekst, fontsize=6), y + 2), tekst, fontsize=6)
+    for u in range(0, 25, 3):
+        x = punt(u * 60 // STAP_MIN, y0)[0]
+        tekst = f"{u:02d}:00"
+        pagina.insert_text((x - pymupdf.get_text_length(tekst, fontsize=5.5) / 2, vak.y1 + 8), tekst, fontsize=5.5)
+    pagina.draw_rect(vak, color=(0.5, 0.5, 0.5), width=0.5)
+    for i, (code, kleur) in enumerate(GRAFIEK_KLEUREN.items()):
+        pagina.draw_polyline([punt(j, cm) for j, cm in enumerate(reeksen[code])], color=kleur, width=1.1)
+        ly = vak.y0 + 18 + i * 11
+        pagina.draw_line((vak.x1 + 6, ly), (vak.x1 + 18, ly), color=kleur, width=1.5)
+        pagina.insert_text((vak.x1 + 21, ly + 2), OVERZICHT_STATIONS[code][2], fontsize=6.5)
+    pagina.insert_text((vak.x1 + 6, vak.y0 + 6), "cm NAP", fontsize=6, color=GRIJS)
+    x = punt(uur * 60 // STAP_MIN, y0)[0]
+    pagina.draw_line((x, vak.y0), (x, vak.y1), color=ROOD, width=0.9)
 
 
 def render_uur_jpg(toestand: Dict, titel: str, detail_kaart: str, overzicht_kaart: str, schaal: float = 1.5) -> bytes:
@@ -228,8 +268,10 @@ def render_uur_jpg(toestand: Dict, titel: str, detail_kaart: str, overzicht_kaar
         pagina.insert_text((px + 4 * kant - breedte, py - 3), tekst, fontsize=6.5, color=(0, 0, 0))
     pagina.draw_rect(INZET, color=(0, 0, 0), width=0.8)
 
+    _grafiek(pagina, toestand["reeksen"], toestand["uur"])
+
     # Titel, legenda en bronvermelding.
-    pagina.draw_rect(pymupdf.Rect(4, 410, 300, 444), color=None, fill=(1, 1, 1), fill_opacity=0.85)
+    pagina.draw_rect(pymupdf.Rect(4, 408, 258, 444), color=None, fill=(1, 1, 1), fill_opacity=0.85)
     pagina.insert_text((8, 422), titel, fontsize=10, color=(0, 0, 0))
     _pijl(pagina, 16, 435, -1, 0, 1, lengte=14, punt=5)
     pagina.insert_text((26, 438), "opkomend (vloed)", fontsize=7, color=BLAUW)

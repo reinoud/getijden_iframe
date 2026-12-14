@@ -26,3 +26,13 @@ class IjkingTests(unittest.TestCase):
                 totaal += 1
         self.assertEqual(totaal, 13 * 29)
         self.assertGreaterEqual(goed / totaal, 0.85)
+
+
+class GrafiekTests(unittest.TestCase):
+    def test_vlakke_dag_rendert(self):
+        """Gelijke waterstanden overal mogen de grafiek niet laten crashen (deling door nul)."""
+        reeksen = {k: [50.0] * (stroming.STAPPEN_PER_DAG + 1) for k in stroming.STATIONS}
+        toestand = stroming.bereken_dag(reeksen)[23]
+        root = Path(__file__).parent.parent / "static"
+        data = stroming.render_uur_jpg(toestand, "test", str(root / "kaart_detail.jpg"), str(root / "kaart_overzicht.jpg"))
+        self.assertTrue(data.startswith(b"\xff\xd8"))
