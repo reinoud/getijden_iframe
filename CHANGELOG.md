@@ -4,7 +4,10 @@ Per versie de wijzigingen, gelijk aan de releasenotes op GitHub (https://github.
 
 ## 1.2.0 (2026-12-15)
 
-**Image:** volgt.
+**Image** (linux/amd64), gescand met trivy vóór de push:
+- `ghcr.io/reinoud/getijden-iframe:1.2.0`
+
+Ook beschikbaar onder de tags `1.2` en `latest`. Bij de release staat een SBOM in CycloneDX-formaat: `getijden-iframe-1.2.0.cdx.json`.
 
 **Bijwerken vanaf 1.1.6.** Geen verplichte instelling. De plaatjescache krijgt vanzelf een nieuwe versiemap, dus oude plaatjes komen niet terug. De app haalt nu ook de gemeten stroomsnelheid van de Dordtse Kil op bij Rijkswaterstaat.
 
