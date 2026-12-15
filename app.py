@@ -35,6 +35,7 @@ STROMING_VERLEDEN_TTL = 7 * 24 * 3600
 # Altijd een eigen submap: het opruimen verwijdert alles naast de huidige versiemap.
 STROMING_CACHE_MAP = os.path.join(os.getenv("CACHEDIR") or tempfile.gettempdir(), "getijden-cache")
 STROMING_GEEN_DATA_TTL = 5 * 60
+KIL_STROOM_CODE = "dordrecht.dordtschekil"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 KAART_DETAIL = os.path.join(BASE_DIR, "static", "kaart_detail.jpg")
 KAART_OVERZICHT = os.path.join(BASE_DIR, "static", "kaart_overzicht.jpg")
@@ -164,15 +165,22 @@ def _post_json(path: str, payload: Dict) -> Dict:
         return json.loads(raw)
 
 
-def _fetch_observations(location_code: str, day: date, process_type: str) -> List[TidePoint]:
+def _fetch_observations(
+    location_code: str,
+    day: date,
+    process_type: str,
+    grootheid: str = "WATHTE",
+    eenheid: str = "cm",
+    hoedanigheid: str = "NAP",
+) -> List[TidePoint]:
     start, end = _period_for_day(day)
     payload = {
         "AquoPlusWaarnemingMetadata": {
             "AquoMetadata": {
                 "Compartiment": {"Code": "OW"},
-                "Grootheid": {"Code": "WATHTE"},
-                "Eenheid": {"Code": "cm"},
-                "Hoedanigheid": {"Code": "NAP"},
+                "Grootheid": {"Code": grootheid},
+                "Eenheid": {"Code": eenheid},
+                "Hoedanigheid": {"Code": hoedanigheid},
                 "ProcesType": process_type,
             }
         },
@@ -214,6 +222,14 @@ def _merge_points(day: date, location_code: str) -> List[TidePoint]:
                 merged[point.timestamp] = point
 
     return sorted(merged.values(), key=lambda p: p.timestamp)
+
+
+def _fetch_kil_stroom(day: date) -> List[TidePoint]:
+    """Gemeten stroomsnelheid Dordtse Kil in m/s (positief = eb); lege lijst bij een storing."""
+    try:
+        return _fetch_observations(KIL_STROOM_CODE, day, "meting", "STROOMSHD", "m/s", "NVT")
+    except Exception:  # de meting is optioneel; elke storing valt terug op de schatting
+        return []
 
 
 def _moving_average(values: List[float], window_size: int = 5) -> List[float]:
@@ -316,7 +332,9 @@ def _bereken_dag_gecached(dag: date) -> List[Dict] | None:
                 reeksen = None
                 break
             reeksen[sleutel] = raster
-        toestanden = stroming.bereken_dag(reeksen) if reeksen else None
+        # Uren zonder Kil-meting zijn None: bereken_dag schat die uit het verval.
+        kil = stroming.per_uur(_fetch_kil_stroom(dag), dag) if reeksen else None
+        toestanden = stroming.bereken_dag(reeksen, kil) if reeksen else None
         with _dag_lock:
             _dag_cache[dag] = (time.monotonic(), toestanden, time.time())
             while len(_dag_cache) > STROMING_MAX_DAGEN:

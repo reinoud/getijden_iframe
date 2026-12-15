@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 import app
 
+_ECHTE_FETCH_KIL = app._fetch_kil_stroom  # setUp vervangt de functie door een mock
+
 
 class TideAppTests(unittest.TestCase):
     def setUp(self):
@@ -22,6 +24,10 @@ class TideAppTests(unittest.TestCase):
         patcher = patch.object(app, "STROMING_CACHE_MAP", self.cache_root)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Geen netwerk: standaard geen Kil-meting.
+        kil = patch("app._fetch_kil_stroom", return_value=[])
+        self.kil_mock = kil.start()
+        self.addCleanup(kil.stop)
 
     def test_find_high_low_detects_turning_points(self):
         day = date(2026, 5, 14)
@@ -216,6 +222,31 @@ class TideAppTests(unittest.TestCase):
             for d in draden:
                 d.join()
         self.assertEqual(merge_mock.call_count, len(app.stroming.STATIONS))
+
+    def test_kil_meting_gaat_naar_de_berekening(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date()
+        t0 = datetime.fromisoformat(f"{dag.isoformat()}T00:00:00+01:00") - timedelta(hours=1)
+        meting = [app.TidePoint(t0 + timedelta(minutes=10 * i), 0.6, "meting") for i in range(160)]
+        self.kil_mock.return_value = meting
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)):
+            toestanden = app._bereken_dag_gecached(dag)
+        self.assertEqual(toestanden[5]["rivieren"]["Dordtse Kil"], -1)  # positief = eb
+        self.assertAlmostEqual(toestanden[5]["rivier_f"]["Dordtse Kil"], 0.6)
+
+    def test_kil_zonder_bruikbare_meting_valt_terug_en_geeft_geen_503(self):
+        self._reset_cache()
+        dag = datetime.now(app.TIMEZONE).date()
+        self.kil_mock.return_value = self._punten(dag)[:3]  # drie punten rond middernacht, de rest van de dag ongemeten
+        with patch("app._merge_points", side_effect=lambda d, c: self._punten(dag)):
+            self.assertEqual(self._vraag_plaatje(dag, 9).status_code, 200)
+
+    def test_fetch_kil_stroom_vangt_storing_op(self):
+        with patch("app._fetch_observations", side_effect=TimeoutError):
+            self.assertEqual(_ECHTE_FETCH_KIL(date(2026, 12, 14)), [])
+        for fout in (ConnectionResetError, AttributeError):
+            with patch("app._fetch_observations", side_effect=fout):
+                self.assertEqual(_ECHTE_FETCH_KIL(date(2026, 12, 14)), [])
 
     def test_missing_data_is_cached_briefly(self):
         self._reset_cache()

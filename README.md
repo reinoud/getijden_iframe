@@ -47,7 +47,9 @@ Blauw is opkomend water (vloed), rood aflopend water (eb), een grijze stip is ke
 geijkt op de pijlen uit een presentatie; het model is een benadering, geen navigatiehulp.
 De dagberekening wordt per proces in het geheugen gecachet (30 minuten). De plaatjes staan als bestand in een cachemap die de workers delen: `<CACHEDIR>/getijden-cache`, zonder `CACHEDIR` in de tijdelijke map. Zonder volume overleeft de cache een herstart van de container niet. Wil je de cache bewaren, zet dan `CACHEDIR` op een gekoppeld volume, zoals in het voorbeeld met Docker Compose hieronder. Plaatjes van gisteren en later gaan na 30 minuten opnieuw door de tekencode, die van eerdere dagen blijven 7 dagen staan en krijgen 24 uur browsercache.
 
-Bronvermelding: kaart &copy; OpenStreetMap-bijdragers.
+De lengte van een pijl geeft de stroomsnelheid aan: lengte = basislengte · (0,5 + 0,7 · f), met f tussen 0 en 1. Bij de kreken en de doorgang is f = min(1, √(|q| / 6)) met q de modelstroom. Bij de rivieren is f = min(1, |v| / 1 m/s). Zonder meting wordt v geschat als 0,16 · √|Δh| m/s, met Δh het hoogteverschil in cm. Voor de Dordtse Kil haalt de app de gemeten stroomsnelheid op (RWS, locatie `dordrecht.dordtschekil`, elke 10 minuten, positief is eb). Richting en grootte komen dan uit die meting, met een kentering onder 0,05 m/s. Per uur geldt de meting die het dichtst bij het hele uur ligt, binnen 10 minuten. Voor uren zonder meting (bijvoorbeeld de rest van de lopende dag) valt de Kil terug op het hoogteverschil.
+
+Bronvermelding: kaart &copy; OpenStreetMap-bijdragers, waterstanden en stroomsnelheid Dordtse Kil: Rijkswaterstaat.
 
 ## Lokaal draaien
 

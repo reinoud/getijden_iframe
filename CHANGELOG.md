@@ -2,6 +2,17 @@
 
 Per versie de wijzigingen, gelijk aan de releasenotes op GitHub (https://github.com/reinoud/getijden_iframe/releases). De nieuwste versie staat bovenaan.
 
+## 1.2.0 (2026-12-15)
+
+**Image:** volgt.
+
+**Bijwerken vanaf 1.1.6.** Geen verplichte instelling. De plaatjescache krijgt vanzelf een nieuwe versiemap, dus oude plaatjes komen niet terug. De app haalt nu ook de gemeten stroomsnelheid van de Dordtse Kil op bij Rijkswaterstaat.
+
+**Nieuw**
+- De lengte van elke pijl op de stroomplaatjes geeft de stroomsnelheid aan: een lange pijl is snelle stroming, een korte pijl langzame stroming. Kleur en richting blijven gelijk.
+- De Dordtse Kil gebruikt de gemeten stroomsnelheid (RWS, STROOMSHD, locatie `dordrecht.dordtschekil`) voor richting en pijllengte. Voor uren zonder meting, ook op een deels gemeten dag, schat de app de stroming uit het hoogteverschil, zoals bij de andere rivieren. Ontbrekende stroomdata geeft nooit een fout.
+- De legenda noemt de pijllengte en de bronvermelding noemt de stroomsnelheid van de Kil.
+
 ## 1.1.6 (2026-12-14)
 
 **Image** (linux/amd64), gescand met trivy vóór de push:
